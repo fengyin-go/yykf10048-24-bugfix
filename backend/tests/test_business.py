@@ -9,8 +9,9 @@ class TestCrossModule:
 
     def test_create_confirm(self):
         svc = list(SERVICES.values())[0]
-        entry, missing = svc.create_entry(dict(zip(svc.LIST_FIELDS, svc.LIST_FIELDS)))
-        assert entry is not None
+        values = dict(zip(svc.LIST_FIELDS, svc.LIST_FIELDS))
+        entry, missing = svc.create_entry(values)
+        assert entry is not None, missing
         assert entry["status"] == svc.STATUS_ORDER[0]
 
     def test_all_listable(self):
@@ -26,11 +27,10 @@ class TestCrossModule:
         assert result is None
 
     def test_missing_required(self):
-        svc = list(SERVICES.values())[0]
-        if svc.REQUIRED_FIELDS:
-            entry, missing = svc.create_entry({})
-            assert entry is None
-            assert len(missing) > 0
+        svc = SERVICES["lease"]
+        entry, missing = svc.create_entry({})
+        assert entry is None
+        assert all(field in svc.REQUIRED_FIELDS for field in missing)
 
     def test_snapshot(self):
         for svc in SERVICES.values():

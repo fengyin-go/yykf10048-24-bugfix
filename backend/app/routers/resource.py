@@ -85,9 +85,16 @@ def get_entry(module: str, entry_id: int) -> dict[str, Any]:
 @router.post("/{module}", response_model=ActionResult)
 def create_entry(module: str, payload: EntryPayload) -> ActionResult:
     service = require_service(module)
-    entry, missing = service.create_entry(payload.values)
-    if missing:
-        return ActionResult(ok=False, message=f"缺少必填字段：{'、'.join(missing)}")
+    entry, errors = service.create_entry(payload.values)
+    if errors:
+        # 必填缺失与业务拒绝（例如配额已用完）用同一接口返回失败，
+        # 但错误文案要区分开，避免把额度不足误报成缺字段。
+        missing = [item for item in errors if item in service.REQUIRED_FIELDS]
+        message = (
+            f"缺少必填字段：{'、'.join(missing)}"
+            if missing else "；".join(errors)
+        )
+        return ActionResult(ok=False, message=message)
     return ActionResult(ok=True, message=f"{service.ENTITY}已登记", entry=entry)
 
 

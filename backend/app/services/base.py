@@ -15,6 +15,9 @@ class BaseModuleService:
     ACTION_RULES: dict[str, str] = {}
     NEGATIVE_ACTIONS: list[str] = []
     ACTION_HOLD = None
+    # 需要在同一写事务里落盘的关联模块：例如租约登记会同时扣减配额台账，
+    # 撤回会同时写死信队列。只登记本模块时关联模块的改动会在事务结束后丢失。
+    LINKED_MODULES: tuple[str, ...] = ()
 
     def list_entries(
         self,
@@ -45,7 +48,7 @@ class BaseModuleService:
         return store.find(self.MODULE, entry_id)
 
     def create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
-        with store.edit(self.MODULE):
+        with store.edit(self.MODULE, *self.LINKED_MODULES):
             return self._create_entry(values)
 
     def _create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
@@ -66,7 +69,7 @@ class BaseModuleService:
         return entry, []
 
     def run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
-        with store.edit(self.MODULE):
+        with store.edit(self.MODULE, *self.LINKED_MODULES):
             return self._run_action(entry_id, action)
 
     def _run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
@@ -84,10 +87,11 @@ class BaseModuleService:
             if any(row.get(field) == entry[field] and row['status'] == hold['source_status']
                    for row in store.rows(hold['source'])):
                 return None, hold['message']
+        before = entry.get("status")
         entry["status"] = target
         entry["pending"] = target not in ("已确认", self.STATUS_ORDER[-1])
         entry["abnormal"] = action in self.NEGATIVE_ACTIONS
-        self.after_action(entry, action)
+        self.after_action(entry, action, before)
         return entry, f"{self.ENTITY}已{action}"
 
     def domain_snapshot(self) -> dict[str, Any]:
@@ -106,9 +110,8 @@ class BaseModuleService:
             "abnormal": sum(1 for row in rows if row.get("abnormal")),
         }
 
-
     def after_create(self, entry):
         pass
 
-    def after_action(self, entry, action):
+    def after_action(self, entry, action, before=None):
         pass
